@@ -543,20 +543,21 @@ def mount_frontend(app: FastAPI, *, expand_in_background: bool = True) -> None:
             return _bundle_missing_404(_LOST_BUNDLE_DETAIL)
         return FileResponse(str(index_path))
 
-    for static_name in ("favicon.svg", "logo.svg"):
-        static_path = frontend_dir / static_name
-        if static_path.is_file():
-            # Use a factory to capture the correct path in the closure
-            def _make_static_handler(fpath: Path):  # noqa: ANN202
-                async def _handler() -> Response:
-                    if not fpath.is_file():
-                        _note_bundle_loss()
-                        return _bundle_missing_404(_LOST_BUNDLE_DETAIL)
-                    return FileResponse(str(fpath))
+    # Explicitly register all static files present at the root of frontend_dir
+    # (e.g. favicon.svg, manifest.webmanifest, registerSW.js, etc.) as direct routes
+    # so requests never fall through to the slow 404 handler.
+    def _make_static_handler(fpath: Path):  # noqa: ANN202
+        async def _handler() -> Response:
+            if not fpath.is_file():
+                _note_bundle_loss()
+                return _bundle_missing_404(_LOST_BUNDLE_DETAIL)
+            return FileResponse(str(fpath))
 
-                return _handler
+        return _handler
 
-            app.get(f"/{static_name}", include_in_schema=False)(_make_static_handler(static_path))
+    for child in frontend_dir.iterdir():
+        if child.is_file() and child.name != "index.html" and not child.name.startswith("."):
+            app.get(f"/{child.name}", include_in_schema=False)(_make_static_handler(child))
 
     # Serve other root-level static files (e.g. manifest.json, robots.txt)
     # that may exist in the frontend dist directory. The set is module level so
