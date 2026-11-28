@@ -3031,16 +3031,19 @@ def create_app() -> FastAPI:
 
             from app.database import engine as _engine
 
-            _ini = _Path(__file__).resolve().parent.parent / "alembic.ini"
-            if _ini.is_file():
-                _expected = _expected_alembic_head(_ini)
-
-                async with _engine.connect() as _conn:
-                    _actual = await _conn.run_sync(
-                        lambda sync_conn: _MigCtx.configure(sync_conn).get_current_revision()
-                    )
-                result["alembic_head_matches"] = alembic_head_state(_expected, _actual)
-            else:
+            # Fast path: query alembic_version table directly via async text query
+            # avoiding blocking run_sync / MigrationContext inspector locks on asyncpg pool
+            try:
+                _ini = _Path(__file__).resolve().parent.parent / "alembic.ini"
+                if _ini.is_file():
+                    _expected = _expected_alembic_head(_ini)
+                    from sqlalchemy import text as _text
+                    async with _engine.connect() as _conn:
+                        _row = (await _conn.execute(_text("SELECT version_num FROM alembic_version LIMIT 1"))).scalar()
+                    result["alembic_head_matches"] = alembic_head_state(_expected, _row)
+                else:
+                    result["alembic_head_matches"] = None
+            except Exception:
                 result["alembic_head_matches"] = None
         except Exception as _exc:  # noqa: BLE001
             logger.warning("Alembic head check failed: %s", _exc)
