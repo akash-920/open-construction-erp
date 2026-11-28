@@ -531,6 +531,18 @@ def mount_frontend(app: FastAPI, *, expand_in_background: bool = True) -> None:
     # Serve individual static files at the root (favicon, logo, etc.)
     index_path = frontend_dir / "index.html"
 
+    @app.get("/", include_in_schema=False)
+    async def _root_index() -> Response:
+        """Serve the SPA index.html directly on root GET requests.
+
+        Avoids traversing all 2,000+ API router regex endpoints to trigger a 404
+        just to reach the SPA fallback.
+        """
+        if not index_path.is_file():
+            _note_bundle_loss()
+            return _bundle_missing_404(_LOST_BUNDLE_DETAIL)
+        return FileResponse(str(index_path))
+
     for static_name in ("favicon.svg", "logo.svg"):
         static_path = frontend_dir / static_name
         if static_path.is_file():
