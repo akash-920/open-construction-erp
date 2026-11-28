@@ -654,6 +654,9 @@ async def warm_route_table(app: FastAPI) -> float:
         Seconds spent. Never raises: a warm-up that fails leaves exactly the
         behaviour that existed before it, which is that the first request pays.
     """
+    if os.environ.get("SKIP_ROUTE_WARMUP", "").lower() in ("1", "true", "yes"):
+        logger.info("Route table warm-up skipped via SKIP_ROUTE_WARMUP")
+        return 0.0
     started = time.perf_counter()
 
     scope: dict[str, Any] = {
